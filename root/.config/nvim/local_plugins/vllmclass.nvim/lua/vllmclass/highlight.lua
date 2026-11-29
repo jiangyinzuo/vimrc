@@ -18,7 +18,7 @@ local groups = {
 		"Type",
 		"KVCacheManager KVCacheCoordinator UnitaryKVCacheCoordinator HybridKVCacheCoordinator SingleTypeKVCacheManager FullAttentionManager BlockPool KVCacheBlock KVCacheBlocks EncoderCacheManager",
 	},
-	{ "Worker", "Todo", "UniProcExecutor MultiprocExecutor WorkerWrapperBase Worker" },
+	{ "Worker", "Todo", "UniProcExecutor MultiprocExecutor WorkerWrapperBase Worker GPUWorker NPUWorker" },
 	{
 		"ModelRunner",
 		"vllmClassModelRunnerColor",
@@ -42,7 +42,7 @@ local groups = {
 	{
 		"KVConnector",
 		"vllmClassKVConnectorColor",
-		"KVConnector KVConnectorBase_V1 ActiveKVConnector HiSparseConnector MooncakeConnector MooncakeStoreConnector",
+		"KVConnector KVConnectorBase_V1 ActiveKVConnector HiSparseConnector MooncakeConnector MooncakeStoreConnector MultiConnector NixlPullConnector",
 	},
 	{
 		"HiSparseConnector",

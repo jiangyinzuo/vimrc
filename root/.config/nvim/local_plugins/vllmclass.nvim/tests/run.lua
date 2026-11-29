@@ -41,6 +41,55 @@ assert(
 vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("za", true, false, true), "mx", false)
 assert(vim.fn.foldclosed(multiline) == -1, "second za did not reopen the multiline node")
 
+local tree_buf = vim.api.nvim_create_buf(true, false)
+vim.api.nvim_set_current_buf(tree_buf)
+local deep = string.rep("│ ", 30)
+vim.api.nvim_buf_set_lines(tree_buf, 0, -1, false, {
+	"# Trace",
+	"",
+	"```vllmclass",
+	deep .. "├─start_step",
+	deep .. "│ ├─[65]",
+	deep .. "│ │ ├─request_ids = None",
+	deep .. "│ │ └─num_tokens = 0",
+	deep .. "│ ├─[99]",
+	deep .. "│ │ ├─request_ids = None",
+	deep .. "│ │ └─num_tokens = 0",
+	deep .. "│ └─other snapshots",
+	deep .. "└─unrelated call",
+	deep .. "  └─unrelated child",
+	"```",
+})
+vim.bo[tree_buf].filetype = "markdown"
+assert(
+	vim.wait(1000, function()
+		return vim.wo.foldexpr == "v:lua.require'vllmclass.fold'.expr()"
+	end),
+	"the Markdown fold expression did not attach"
+)
+vim.wo.foldlevel = 99
+
+local function toggle(row)
+	vim.api.nvim_win_set_cursor(0, { row, 0 })
+	vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes("za", true, false, true), "mx", false)
+end
+
+toggle(5)
+assert(vim.fn.foldclosedend(5) == 7, "first deep sibling did not close at its last child")
+toggle(8)
+assert(vim.fn.foldclosedend(5) == 7 and vim.fn.foldclosedend(8) == 10, "closing a sibling reopened the first")
+toggle(4)
+assert(vim.fn.foldclosedend(4) == 11, "deep parent did not close over all children and stop at its sibling")
+assert(vim.fn.foldclosed(12) == -1, "closing a deep parent hid an unrelated sibling")
+toggle(4)
+assert(
+	vim.fn.foldclosed(4) == -1 and vim.fn.foldclosedend(5) == 7 and vim.fn.foldclosedend(8) == 10,
+	"reopening the parent lost the closed siblings"
+)
+toggle(8)
+assert(vim.fn.foldclosed(8) == -1 and vim.fn.foldclosedend(5) == 7, "opening a sibling changed the first")
+print("PASS: deep siblings stay closed independently and their parent folds the exact subtree")
+
 require("vllmclass.highlight").setup()
 local highlight_buf = vim.api.nvim_create_buf(true, false)
 vim.api.nvim_set_current_buf(highlight_buf)
