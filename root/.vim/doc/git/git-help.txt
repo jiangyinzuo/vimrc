@@ -640,6 +640,8 @@ machine/kiwi分支。kiwi仅修改kiwi分支。
 本地可以为machine/kiwi 分支添加worktree，方便频繁pull kiwi上的
 machine/kiwi分支。
 
+*git-bundle* 上传commit到远程服务器
+
 *git-bare-repo*
 远程服务器创建裸仓库 ~
 >
