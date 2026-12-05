@@ -9,6 +9,7 @@ npm cache clean --force
 go clean -cache
 bun pm cache rm
 uv cache clean
+rm -rf /var/log/messages-*
 
 系统 ~
 寻找当前文件夹下最大的10个文件目录
