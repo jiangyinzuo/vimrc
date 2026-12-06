@@ -22,9 +22,36 @@ providers:
     api: openai-responses
     discovery:
       type: proxy
-  灵算:
+  灵算-gemini:
     baseUrl: https://edge.lingsuan.org
-    apiKey: LINGSUAN_API_KEY
+    apiKey: LINGSUAN_GEMINI_API_KEY
+    authHeader: true
+    api: openai-responses
+    compat:
+      supportsReasoningEffort: true
+    discovery:
+      type: proxy
+  灵算-openai:
+    baseUrl: https://edge.lingsuan.org
+    apiKey: LINGSUAN_OPENAI_API_KEY
+    authHeader: true
+    api: openai-responses
+    compat:
+      supportsReasoningEffort: true
+    discovery:
+      type: proxy
+  totokens-openai:
+    baseUrl: https://totokens.cc
+    apiKey: TOTOKENS_OPENAI_API_KEY
+    authHeader: true
+    api: openai-responses
+    compat:
+      supportsReasoningEffort: true
+    discovery:
+      type: proxy
+  totokens-gemini:
+    baseUrl: https://totokens.cc
+    apiKey: TOTOKENS_GEMINI_API_KEY
     authHeader: true
     api: openai-responses
     compat:
