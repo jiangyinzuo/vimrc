@@ -17,9 +17,10 @@ syntax match pdbException /^\%(\w\+\%(\.\w\+\)*\)\%(: .*$\)\?$/
 syntax match pdbFramePrefix /^\s*File "[^"[:space:]]\+", line \d\+/ contains=pdbFramePath,pdbFrameLine
 syntax match pdbFramePath /"[^"[:space:]]\+"/ contained
 syntax match pdbFrameLine /line \zs\d\+/ contained
-syntax match pdbPytestFrame /^>\s*.*\.py(\d\+)[^[:cntrl:]]*$/ contains=pdbPytestFramePath,pdbPytestFrameLine
-syntax match pdbPytestFramePath /\S\+\.py\ze(\d\+)/ contained
-syntax match pdbPytestFrameLine /(\zs\d\+\ze)/ contained
+syntax match pdbFrame /^\s*>\?\s*.*(\d\+)\s*[[:alpha:]_][[:alnum:]_]*(.*$/ contains=pdbFramePath,pdbFrameLine,pdbFrameFunction
+syntax match pdbFramePath /^\s*>\?\s*\zs.\{-}\ze(\d\+)/ contained
+syntax match pdbFrameLine /(\zs\d\+\ze)/ contained
+syntax match pdbFrameFunction /)\s*\zs[[:alpha:]_][[:alnum:]_]*\ze(/ contained
 syntax match pdbSourceArrow /^\s*->\s*/ nextgroup=pdbSourceLine
 syntax match pdbSourceLine /.*$/ contained
 syntax match pdbBreakpoint /^\s*\%(Breakpoint\|Num\|Deleted breakpoint\)\>.*$/
@@ -35,9 +36,10 @@ highlight default link pdbCommand Statement
 highlight default link pdbTracebackHeader Exception
 highlight default link pdbException Exception
 highlight default link pdbFramePrefix Comment
+highlight default link pdbFrame Comment
 highlight default link pdbFramePath Underlined
 highlight default link pdbFrameLine Number
-highlight default link pdbPytestFrame Comment
+highlight default link pdbFrameFunction Function
 highlight default link pdbSourceArrow Special
 highlight default link pdbSourceLine Normal
 highlight default link pdbBreakpoint WarningMsg
