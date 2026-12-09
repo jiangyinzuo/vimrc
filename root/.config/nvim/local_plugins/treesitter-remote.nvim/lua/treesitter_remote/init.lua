@@ -28,6 +28,7 @@ local function install_remote_source_path()
 	if not vim.uv.fs_stat(root) then
 		return
 	end
+	local using_uploaded_source = false
 	for lang, parser in pairs(require("nvim-treesitter.parsers")) do
 		local info = parser.install_info
 		if info and not info.path then
@@ -36,8 +37,12 @@ local function install_remote_source_path()
 			local stat = vim.uv.fs_stat(source)
 			if stat and stat.type == "directory" then
 				info.path = source
+				using_uploaded_source = true
 			end
 		end
+	end
+	if using_uploaded_source and not vim.env.CC and vim.fn.executable("cc") == 1 then
+		vim.env.CC = "cc"
 	end
 end
 
