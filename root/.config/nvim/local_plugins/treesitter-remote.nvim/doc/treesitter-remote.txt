@@ -1,0 +1,30 @@
+*treesitter-remote.txt*  Upload Tree-sitter grammar sources over SSH
+
+                                                               *treesitter-remote*
+                                                               *:TSUploadRemote*
+In local Neovim, run: >
+    :TSUploadRemote {user@host} {language} [language ...]
+
+For example: >
+    :TSUploadRemote jiangyinzuo@xiaoqiaoling-a3-124 python java cpp
+<
+Pass one SSH target, then the parser languages. The command downloads their
+configured source revisions and dependencies locally, then uploads them to
+`$XDG_CACHE_HOME/nvim/nvim-treesitter-sources` on the remote host.
+The cache defaults to `~/.cache/nvim` and respects `NVIM_APPNAME`.
+
+After the uploads complete, run this in remote Neovim: >
+    :TSInstall! python java cpp
+<
+Remote Neovim needs the same plugin and parser configuration and access to
+that cache. It uses the uploaded sources and its own compiler. The local
+and remote CPU architectures can differ.
+
+The SSH executable defaults to `ssh2`. Set `g:treesitter_remote_ssh` to an
+executable or an argument list before running the command: >
+    let g:treesitter_remote_ssh = ['ssh', '-p', '2222']
+<
+SSH login must work without an interactive password prompt. The remote shell
+needs Bash, tar and GNU mv.
+
+ vim:tw=78:ts=8:ft=help:norl:

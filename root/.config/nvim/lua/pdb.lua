@@ -512,6 +512,7 @@ function M.start(args)
   vim.cmd("botright vnew")
 
   state.term_buf = vim.api.nvim_get_current_buf()
+  vim.bo[state.term_buf].filetype = "pdb"
 
   vim.bo[state.term_buf].bufhidden = "hide"
   vim.bo[state.term_buf].swapfile = false
