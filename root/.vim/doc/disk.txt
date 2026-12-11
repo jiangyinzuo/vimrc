@@ -1,0 +1,51 @@
+vim:ft=help:
+1. 文件系统容量、类型与 inode
+  df -h                 # 各挂载点容量与使用率
+  df -ih /              # / 的 inode 使用情况（发现了 7.8M inode）
+  df -T / /home         # 确认文件系统类型（都是 ext4）
+2. 物理磁盘、分区、LVM 与挂载配置
+
+  # 查看所有磁盘、分区、LVM 拓扑、文件系统类型和硬盘型号
+  lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS,MODEL
+
+  blkid                 # 各盘/分区的 UUID 和文件系统类型
+  pvs; vgs; lvs         # LVM 物理卷、卷组剩余空间、逻辑卷状态
+  cat /etc/fstab        # 开机自动挂载项
+  cat /proc/mdstat      # 确认是否存在软 RAID
+
+3. 核查未挂载磁盘是否空白 / 被占用（只读，不挂载）
+
+  # 探测裸盘头部信息（看有无文件系统或分区表）
+  file -s /dev/nvme2n1 /dev/nvme3n1 /dev/nvme4n1 /dev/nvme5n1 /dev/nvme6n1 /dev/nvme7n1 /dev/sda /dev/sdb
+
+  # 只读读取未挂载 ext4 盘的元信息（创建时间、上次挂载点、最后写入时间、空闲块）
+  dumpe2fs -h /dev/nvme2n1 | grep -iE "Last mount|Last write|Block count|Free blocks|Block size|Filesystem created"
+  dumpe2fs -h /dev/nvme5n1 | grep -iE "Last mount|Last write|Block count|Free blocks|Block size|Filesystem created"
+
+  # 检查是否有进程正在直接打开块设备
+  lsof /dev/nvme* /dev/sd*
+
+  # 检查脚本和配置里对裸盘的引用（借此发现了 /dev/nvme3n1 脚本以及重启后 NVMe 盘符漂移记录）
+  grep -rn "nvme\|/dev/sd" /mmc-*.conf /run_*.sh /ssd_*.sh
+  grep -rn "nvme4\|nvme6\|nvme7\|/dev/sda\|/dev/sdb" /etc/ /root/
+
+4. 定位 / 根目录占用大头
+
+  # -x 限制只统计 / 本身，不跨进 /home、/mnt/share 等其他挂载点
+  du -xh --max-depth=2 / 2>/dev/null | sort -hr | head -n 50
+  du -xh --max-depth=1 /var/lib /var/log 2>/dev/null | sort -hr | head -n 35
+
+  journalctl --disk-usage   # systemd 日志占用
+  lsof +L1                  # 排查“已删除但被进程占着句柄未释放”的文件
+
+5. Docker 存储与镜像/容器占用
+
+  cat /etc/docker/daemon.json
+  docker info | grep -iE "Root Dir|Storage Driver|Containers|Images"
+  docker system df          # 总占用与可回收概览
+  docker system df -v       # 每个镜像的独占/共享大小及 CONTAINERS 引用数
+  docker images -a          # 含中间层的所有镜像
+  docker images -f dangling=true
+  docker ps && docker ps -a
+  ls -la /var/lib/docker /var/lib/docker/tmp
+  find /var/lib/docker/containers -name "*-json.log" -size +50M -exec ls -lh {} +
