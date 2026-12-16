@@ -9,6 +9,22 @@ INSTALL_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PYTHON=/usr/bin/python3
 CMAKE=${CMAKE:-cmake}
 commit=$1
+JOBS=${JOBS:-4}
+if ! [[ $JOBS =~ ^[1-4]$ ]]; then
+	echo "JOBS must be between 1 and 4" >&2
+	exit 2
+fi
+
+# Zig and the LTO linker size their own worker pools from the available CPUs.
+"$PYTHON" - "$$" "$JOBS" <<'PYTHON'
+import os
+import sys
+
+pid, jobs = map(int, sys.argv[1:])
+os.sched_setaffinity(pid, sorted(os.sched_getaffinity(pid))[:jobs])
+PYTHON
+export CMAKE_BUILD_PARALLEL_LEVEL=$JOBS
+echo "Building Neovim and its dependencies with up to $JOBS parallel jobs"
 
 # $SUDO apt-get -y install ninja-build gettext libtool libtool-bin autoconf automake cmake g++ pkg-config unzip
 # $PYTHON -m pip install -U neovim
@@ -63,16 +79,18 @@ _prepare_ghostty() {
 }
 
 function _uninstall() {
-	$SUDO $CMAKE --build build/ --target uninstall
+	if [ -f build/CMakeCache.txt ] && [ -f build/install_manifest.txt ]; then
+		$SUDO "$CMAKE" --build build/ --target uninstall
+	fi
 }
 
-function _install() {
+function _install() (
 	local work_dir
 	work_dir=$(mktemp -d)
-	trap "rm -rf -- '$work_dir'" EXIT
+	trap 'rm -rf -- "$work_dir"' EXIT
 	_prepare_ghostty "$work_dir"
-	make CMAKE_BUILD_TYPE=RelWithDebInfo
-	$SUDO make install
-}
+	make -j"$JOBS" CMAKE_BUILD_TYPE=RelWithDebInfo
+	$SUDO "$CMAKE" --install build
+)
 
-main https://github.com/neovim/neovim.git neovim $commit
+main https://github.com/neovim/neovim.git neovim "$commit"
