@@ -20,6 +20,8 @@ yum downgrade xxx 降级软件
     yum makecache # 重新构建缓存
 <
 
+RPM中提取文件： 使用rpmcpio和cpio
+
 Transaction check error ~
 
  `yum update` 报错
