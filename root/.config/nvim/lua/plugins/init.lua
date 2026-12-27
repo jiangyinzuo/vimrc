@@ -171,16 +171,11 @@ return {
 	{
 		"gregorias/coerce.nvim",
 		event = "VeryLazy",
-		dependencies = {
-			"gregorias/coop.nvim",
-		},
 		config = function()
-			require("coerce").setup()
-			vim.keymap.set("n", "cr", "<Plug>(coerce-normal)", { desc = "Coerce word" })
-			vim.keymap.set("n", "gcr", "<Plug>(coerce-motion)", { desc = "Coerce motion" })
-			vim.keymap.set("x", "gcr", "<Plug>(coerce-visual)", { desc = "Coerce visual" })
+			local coerce = require("coerce")
 			local split_keyword = require("coerce.case").split_keyword
-			require("coerce").register_case({
+			local cases = vim.deepcopy(coerce.default_cases)
+			table.insert(cases, {
 				keymap = "t",
 				case = function(str)
 					local parts = split_keyword(str)
@@ -217,6 +212,13 @@ return {
 					return table.concat(parts, " ")
 				end,
 				description = "Title Case",
+			})
+			local modes = vim.deepcopy(coerce.default_modes)
+			modes.motion.keymap = "gcr"
+			modes.visual.keymap = "gcr"
+			coerce.setup({
+				cases = cases,
+				modes = modes,
 			})
 		end,
 	},
