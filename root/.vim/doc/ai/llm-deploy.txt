@@ -2,6 +2,7 @@ vim:set ft=help:
 *llm-deploy.txt*
 
 *huggingface镜像* https://hf-mirror.com/
+模型指纹检查 https://lm.ikale.io/
 
 API ~
 
