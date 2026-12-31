@@ -328,6 +328,58 @@ vim.keymap.set({'n', 'x'}, '<leader>ad', ':call yank#YankDiagnostics()<CR>', {
   silent = true,
   desc = 'yank pathline + diag to system clipboard',
 })
+
+-- 记录活跃 Neovim RPC server / WEZTERM_PANE / cwd，供 WezTerm 点击文件链接跳转
+do
+  local runtime_dir = vim.env.XDG_RUNTIME_DIR or ('/run/user/' .. vim.fn.system('id -u'):gsub('%s+', ''))
+  local state_path = runtime_dir .. '/nvim-wezterm-active.json'
+  local function update_wezterm_state(removing)
+    local server = vim.v.servername
+    if not server or server == '' then return end
+    local data = { servers = {} }
+    local f = io.open(state_path, 'r')
+    if f then
+      local raw = f:read('*a')
+      f:close()
+      local ok, decoded = pcall(vim.json.decode, raw)
+      if ok and type(decoded) == 'table' then
+        data = decoded
+        if type(data.servers) ~= 'table' then data.servers = {} end
+      end
+    end
+    if removing then
+      data.servers[server] = nil
+      if data.last_active == server then data.last_active = nil end
+      if #vim.api.nvim_list_uis() > 0 and vim.api.nvim_ui_send then
+        pcall(vim.api.nvim_ui_send, '\27]1337;SetUserVar=nvim_sock=\7')
+      end
+    else
+      data.servers[server] = {
+        pane = vim.env.WEZTERM_PANE or '',
+        cwd = vim.fn.getcwd(),
+        ts = os.time(),
+      }
+      data.last_active = server
+      if #vim.api.nvim_list_uis() > 0 and vim.api.nvim_ui_send and vim.base64 then
+        pcall(vim.api.nvim_ui_send, '\27]1337;SetUserVar=nvim_sock=' .. vim.base64.encode(server) .. '\7')
+      end
+    end
+    local out = io.open(state_path, 'w')
+    if out then
+      out:write(vim.json.encode(data))
+      out:close()
+    end
+  end
+  local grp = vim.api.nvim_create_augroup('WeztermOpenNvimState', { clear = true })
+  vim.api.nvim_create_autocmd({ 'VimEnter', 'FocusGained', 'DirChanged' }, {
+    group = grp,
+    callback = function() pcall(update_wezterm_state, false) end,
+  })
+  vim.api.nvim_create_autocmd('VimLeavePre', {
+    group = grp,
+    callback = function() pcall(update_wezterm_state, true) end,
+  })
+end
 EOF
 else
 	nnoremap <silent> <leader>ay :call yank#YankLineAndContent()<CR>

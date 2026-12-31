@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""Open a file (with optional line/column) in an existing WSL Neovim server.
+
+Invoked from Windows WezTerm's `open-uri` hook for both OSC 8 `file://` links
+and plain-text `path/to/file.ext:line[:col]` hyperlinks.
+"""
+
+from __future__ import annotations
+
+import glob
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+from urllib.parse import unquote
+
+NVIM_BIN = shutil.which("nvim") or "/usr/local/bin/nvim"
+RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+STATE_FILE = RUNTIME_DIR / "nvim-wezterm-active.json"
+
+
+def parse_target(raw: str) -> tuple[str, int, int] | None:
+    """Parse `file:///path#L12-L34`, `nvim-open://path#L12:3`, or `path:12:3`."""
+    text = raw.strip()
+    if not text:
+        return None
+
+    line = 1
+    col = 1
+
+    if text.startswith("file://"):
+        body = text[len("file://") :]
+        # Strip optional host before leading slash: file://localhost/home/...
+        if not body.startswith("/") and "/" in body:
+            body = body[body.index("/") :]
+        frag = ""
+        if "#" in body:
+            body, frag = body.split("#", 1)
+        path = unquote(body)
+        if frag:
+            m = re.match(r"^L?(\d+)(?:[-:]L?(\d+))?$", frag)
+            if m:
+                line = int(m.group(1))
+                if m.group(2) and ":" in frag:
+                    col = int(m.group(2))
+    elif text.startswith("nvim-open://"):
+        body = text[len("nvim-open://") :]
+        frag = ""
+        if "#" in body:
+            body, frag = body.split("#", 1)
+        path = unquote(body)
+        if frag:
+            m = re.match(r"^L?(\d+)(?::(\d*))?$", frag)
+            if m:
+                line = int(m.group(1))
+                if m.group(2):
+                    col = int(m.group(2))
+    else:
+        path = text
+        m = re.match(r"^(.*?):(\d+)(?::(\d+)|-\d+)?$", path)
+        if m:
+            path = m.group(1)
+            line = int(m.group(2))
+            if m.group(3):
+                col = int(m.group(3))
+
+    if not path:
+        return None
+    return path, max(1, line), max(1, col)
+
+
+def extract_pane_cwd(pane_title: str, pane_cwd: str) -> Path | None:
+    """Best-effort extract a Linux directory from WezTerm pane cwd or title."""
+    candidates: list[str] = []
+    if pane_cwd:
+        c = pane_cwd.strip()
+        if c.startswith("file://"):
+            c = unquote(c[len("file://") :])
+            if not c.startswith("/") and "/" in c:
+                c = c[c.index("/") :]
+        if c.startswith("/"):
+            candidates.append(c)
+
+    if pane_title:
+        # Typical WSL prompt title: "user@host: ~/ai-infra-dev/foo" or "~/foo"
+        m = re.search(r"(?:^|:\s*)(~(?:/[^\s]+)?|/[^\s]+)\s*$", pane_title.strip())
+        if m:
+            candidates.append(m.group(1))
+
+    for cand in candidates:
+        p = Path(os.path.expanduser(cand))
+        if p.is_dir():
+            return p
+    return None
+
+
+def load_state() -> dict:
+    try:
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def probe_nvim(sock: str) -> tuple[str, str] | None:
+    """Return `(cwd, wezterm_pane)` if `sock` is a live Neovim RPC server."""
+    try:
+        res = subprocess.run(
+            [
+                NVIM_BIN,
+                "--server",
+                sock,
+                "--remote-expr",
+                "luaeval('vim.fn.getcwd() .. string.char(10) .. (vim.env.WEZTERM_PANE or \"\")')",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=0.8,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
+    lines = res.stdout.splitlines()
+    if not lines:
+        return None
+    cwd = lines[0].strip()
+    pane = lines[1].strip() if len(lines) > 1 else ""
+    return cwd, pane
+
+
+def discover_servers() -> tuple[str | None, list[dict]]:
+    """Discover all live Neovim servers, enriched with saved state metadata."""
+    state = load_state()
+    last_active = state.get("last_active") if isinstance(state.get("last_active"), str) else None
+    saved_servers = state.get("servers") if isinstance(state.get("servers"), dict) else {}
+
+    sock_paths: list[str] = []
+    if last_active:
+        sock_paths.append(last_active)
+    for sock in saved_servers:
+        if sock not in sock_paths:
+            sock_paths.append(sock)
+    for sock in sorted(glob.glob(str(RUNTIME_DIR / "nvim.*.0")), key=lambda p: os.path.getmtime(p), reverse=True):
+        if sock not in sock_paths:
+            sock_paths.append(sock)
+
+    live: list[dict] = []
+    for sock in sock_paths:
+        if not os.path.exists(sock):
+            continue
+        probed = probe_nvim(sock)
+        if probed is None:
+            continue
+        cwd, probed_pane = probed
+        meta = saved_servers.get(sock, {}) if isinstance(saved_servers.get(sock), dict) else {}
+        pane = probed_pane or str(meta.get("pane") or "")
+        mtime = float(meta.get("ts") or os.path.getmtime(sock))
+        live.append({"sock": sock, "cwd": cwd, "pane": pane, "mtime": mtime})
+
+    if last_active and not any(s["sock"] == last_active for s in live):
+        last_active = None
+    return last_active, live
+
+
+def resolve_path(raw_path: str, pane_dir: Path | None, servers: list[dict]) -> Path:
+    """Resolve absolute, `~`, or relative paths against pane/Neovim/workspace directories."""
+    expanded = Path(os.path.expanduser(raw_path))
+    if expanded.is_absolute():
+        return expanded
+
+    bases: list[Path] = []
+    if pane_dir is not None:
+        bases.append(pane_dir)
+    for srv in servers:
+        c = srv.get("cwd")
+        if c:
+            p = Path(c)
+            if p.is_dir() and p not in bases:
+                bases.append(p)
+    home = Path.home()
+    if home not in bases:
+        bases.append(home)
+
+    # 1. Direct match under each candidate base directory.
+    for base in bases:
+        cand = base / raw_path
+        if cand.exists():
+            return cand.resolve()
+
+    # 2. Shallow workspace match (e.g. `vllm_ascend/hisparse/layout.py` from `~/ai-infra-dev` or `~`).
+    rel_clean = re.sub(r"^\./", "", raw_path)
+    for base in bases:
+        for pattern in (f"*/{rel_clean}", f"code/*/*/{rel_clean}", f"*/code/*/*/{rel_clean}"):
+            matches = sorted(base.glob(pattern))
+            for match in matches:
+                if match.is_file():
+                    return match.resolve()
+
+    # Fallback: anchor to first base so Neovim still opens a sensible path.
+    return (bases[0] / raw_path) if bases else expanded
+
+
+def is_subpath(path: Path, parent: Path) -> bool:
+    try:
+        path.resolve().relative_to(parent.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def pick_server(target_path: Path, last_active: str | None, servers: list[dict]) -> dict | None:
+    if not servers:
+        return None
+
+    # 1. Prefer the last-focused Neovim if it lives in an ancestor directory of target_path.
+    if last_active:
+        for srv in servers:
+            if srv["sock"] == last_active and srv["cwd"] and is_subpath(target_path, Path(srv["cwd"])):
+                return srv
+
+    # 2. Prefer the live Neovim with the deepest matching ancestor directory.
+    ancestors = [
+        srv for srv in servers if srv["cwd"] and Path(srv["cwd"]).is_dir() and is_subpath(target_path, Path(srv["cwd"]))
+    ]
+    if ancestors:
+        ancestors.sort(key=lambda s: (len(Path(s["cwd"]).parts), s["mtime"]), reverse=True)
+        return ancestors[0]
+
+    # 3. Otherwise reuse the last-focused Neovim.
+    if last_active:
+        for srv in servers:
+            if srv["sock"] == last_active:
+                return srv
+
+    # 4. Fallback to the most recently active live Neovim.
+    servers_sorted = sorted(servers, key=lambda s: s["mtime"], reverse=True)
+    return servers_sorted[0]
+
+
+def open_in_server(sock: str, target_path: Path, line: int, col: int) -> tuple[bool, str]:
+    lua_code = (
+        "(function() "
+        "local f, l, c = _A[1], _A[2], _A[3]; "
+        "local mode = vim.fn.mode(true); "
+        "if mode:sub(1, 1) == 'i' or mode:sub(1, 1) == 'R' then vim.cmd('stopinsert') end; "
+        "local cur = vim.api.nvim_get_current_win(); "
+        "local cfg = vim.api.nvim_win_get_config(cur); "
+        "local cur_bt = vim.bo[vim.api.nvim_win_get_buf(cur)].buftype; "
+        "if (cfg.relative and cfg.relative ~= '') or cur_bt ~= '' then "
+        "  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do "
+        "    local wc = vim.api.nvim_win_get_config(w); "
+        "    local bt = vim.bo[vim.api.nvim_win_get_buf(w)].buftype; "
+        "    if (not wc.relative or wc.relative == '') and bt == '' then "
+        "      vim.api.nvim_set_current_win(w); break "
+        "    end "
+        "  end "
+        "end; "
+        "vim.cmd('edit ' .. vim.fn.fnameescape(f)); "
+        "local total = math.max(1, vim.api.nvim_buf_line_count(0)); "
+        "pcall(vim.api.nvim_win_set_cursor, 0, {math.min(l, total), math.max(0, c - 1)}); "
+        "vim.cmd('normal! zz'); "
+        "if #vim.api.nvim_list_uis() > 0 and vim.api.nvim_ui_send and vim.base64 then "
+        "  pcall(vim.api.nvim_ui_send, string.char(27) .. ']1337;SetUserVar=nvim_sock=' .. vim.base64.encode(vim.v.servername) .. string.char(7)) "
+        "end; "
+        "return vim.env.WEZTERM_PANE or '' "
+        "end)()"
+    )
+    vim_single = lambda s: "'" + s.replace("'", "''") + "'"
+    expr = f"luaeval({vim_single(lua_code)}, [{vim_single(str(target_path))}, {line}, {col}])"
+    try:
+        res = subprocess.run(
+            [NVIM_BIN, "--server", sock, "--remote-expr", expr],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False, ""
+    return res.returncode == 0, res.stdout.strip()
+
+
+def find_spawn_cwd(target_path: Path) -> str:
+    """Pick the nearest git repo root containing `target_path`, or its parent directory."""
+    start = target_path if target_path.is_dir() else target_path.parent
+    cur = start if start.exists() else Path.home()
+    home = Path.home()
+    for d in (cur, *cur.parents):
+        if (d / ".git").exists():
+            return str(d)
+        if d == home:
+            break
+    return str(cur)
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
+        print("usage: wezterm-open-nvim <uri-or-path> [pane-title] [pane-cwd]", file=sys.stderr)
+        return 2
+
+    parsed = parse_target(argv[1])
+    if parsed is None:
+        return 1
+    raw_path, line, col = parsed
+    pane_title = argv[2] if len(argv) > 2 else ""
+    pane_cwd = argv[3] if len(argv) > 3 else ""
+
+    pane_dir = extract_pane_cwd(pane_title, pane_cwd)
+    last_active, servers = discover_servers()
+    target_path = resolve_path(raw_path, pane_dir, servers)
+    chosen = pick_server(target_path, last_active, servers)
+
+    if chosen is not None:
+        ok, pane_from_nvim = open_in_server(chosen["sock"], target_path, line, col)
+        if ok:
+            pane_id = pane_from_nvim or chosen.get("pane") or ""
+            if not pane_id:
+                # Give OSC 1337 SetUserVar a moment to flush through WSL PTY to WezTerm.
+                time.sleep(0.05)
+            print("ACTION=OPENED")
+            print(f"PATH={target_path}")
+            print(f"LINE={line}")
+            print(f"COL={col}")
+            print(f"PANE={pane_id}")
+            print(f"SOCK={chosen['sock']}")
+            print(f"CWD={chosen.get('cwd', '')}")
+            return 0
+
+    print("ACTION=SPAWN")
+    print(f"PATH={target_path}")
+    print(f"LINE={line}")
+    print(f"COL={col}")
+    print(f"CWD={find_spawn_cwd(target_path)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
