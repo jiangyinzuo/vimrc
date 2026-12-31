@@ -2,12 +2,7 @@ local M = {}
 local baselines = {}
 
 local function notify(message)
-  local ok, fidget = pcall(require, "fidget")
-  if ok and fidget.notify then
-    fidget.notify(message)
-  else
-    vim.notify(message)
-  end
+  require("ui2").notify(message, vim.log.levels.INFO, { id = "live_diff" })
 end
 
 function M.baseline(buf)

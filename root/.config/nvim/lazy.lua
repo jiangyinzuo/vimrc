@@ -112,12 +112,7 @@ hi link QuickPreview Normal
 ]])
 config_clipboard()
 
-require("vim._core.ui2").enable({
-	enable = true, -- Whether to enable or disable the UI.
-	msg = { -- Options related to the message module.
-		target = "cmd",
-	},
-})
+require("ui2").setup()
 require("yank_screen")
 
 require("pdb")

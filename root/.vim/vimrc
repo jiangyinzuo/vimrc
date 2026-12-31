@@ -172,7 +172,7 @@ if v:version >= 801
 	set signcolumn=yes " 同时显示git状态和行号
 	" Notification after file change
 	" https://vi.stackexchange.com/questions/13091/autocmd-event-for-autoread
-	autocmd FileChangedShellPost * echohl WarningMsg | echo "File changed on disk. Buffer reloaded." | echohl Noneau FocusGained,BufEnter * checktime
+	autocmd FileChangedShellPost * echohl WarningMsg | echo "File changed on disk. Buffer reloaded." | echohl None
 	if has('patch-8.1.311')
 		" filter quickfix list, do not use vim-qf plugin
 		packadd cfilter

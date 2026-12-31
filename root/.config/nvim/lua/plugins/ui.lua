@@ -19,27 +19,6 @@ return {
 	},
 	"MunifTanjim/nui.nvim",
 	{
-		"j-hui/fidget.nvim",
-		event = "VeryLazy",
-		opts = {
-			notification = {
-				override_vim_notify = false,
-				view = { stack_upwards = false }, -- 最新的通知放下面
-				window = { winblend = 0, align = "bottom", x_padding = 1, y_padding = 1 },
-			},
-			progress = {
-				poll_rate = 0,
-				lsp = { progress_ringbuf_size = 0 },
-				ignore = {
-					function(_)
-						return true
-					end,
-				},
-				display = { render_limit = 3, done_ttl = 3, done_icon = "✓" },
-			},
-		},
-	},
-	{
 		"echasnovski/mini.clue",
 		version = false,
 		opts = {

@@ -36,10 +36,9 @@ local M = {
 	"justinmk/vim-sneak",
 	"matze/vim-move",
 	{
-		"norcalli/nvim-colorizer.lua",
+		"catgoose/nvim-colorizer.lua",
+		event = "BufReadPre",
 		opts = {},
-		-- LSP document_color
-		cond = false,
 	},
 	-- TODO: see https://github.com/nvim-neotest/neotest
 	{
@@ -51,7 +50,6 @@ local M = {
 	"wesQ3/vim-windowswap",
 	"tpope/vim-characterize",
 	"tpope/vim-speeddating",
-	"honza/vim-snippets",
 	"madox2/vim-ai",
 	{
 		"echasnovski/mini.diff",
