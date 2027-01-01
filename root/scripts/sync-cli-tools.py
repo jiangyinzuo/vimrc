@@ -27,6 +27,9 @@ _TREE_SITTER_TAG = (
     "v0.25.10"  # Newer ARM64 releases need GLIBC_2.39; servers have 2.38.
 )
 _NODE_VERSION = "v24.21.0"
+_AGY_MANIFEST_BASE = (
+    "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
+)
 
 
 @dataclass(frozen=True)
@@ -34,11 +37,13 @@ class FileTool:
     """Single executable installed to ~/.local/bin/<name>."""
 
     name: str
-    repo: str
     patterns: tuple[tuple[str, str], ...]
-    member_suffix: str = ""  # Set for tarballs; empty for raw or .gz executables.
+    repo: str = ""
+    member_suffix: str = ""  # Local tar extraction; empty for raw/.gz or remote tar.
+    remote_tar_member: str = ""  # Transfer compressed tarball and extract on remote.
     gzip_only: bool = False
     tag: str = "latest"
+    source: str = "github"  # github | agy
 
 
 @dataclass(frozen=True)
@@ -176,6 +181,15 @@ TOOLS: dict[str, Tool] = {
                 ("arm64", r"omp-linux-arm64"),
             ),
         ),
+        FileTool(
+            name="agy",
+            source="agy",
+            patterns=(
+                ("x86_64", "linux_amd64"),
+                ("arm64", "linux_arm64"),
+            ),
+            remote_tar_member="antigravity",
+        ),
     )
 }
 
@@ -196,8 +210,19 @@ fi
 target="$HOME/$dest"
 mkdir -p "$(dirname "$target")"
 if [ "$mode" = file ]; then
-  chmod 755 "$stage/payload"
-  mv -fT -- "$stage/payload" "$target"
+  member=${1:-}
+  if [ -n "$member" ]; then
+    mkdir -p "$stage/dir"
+    tar -xf "$stage/payload" -C "$stage/dir" -- "$member"
+    src="$stage/dir/$member"
+    test -f "$src" || {
+      printf 'error: %s missing extracted file %s\n' "$tool" "$member" >&2; exit 1
+    }
+  else
+    src="$stage/payload"
+  fi
+  chmod 755 "$src"
+  mv -fT -- "$src" "$target"
 else
   strip=$1; shift
   mkdir -p "$stage/dir"
@@ -221,12 +246,16 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
+def _hash_file(path: Path, algorithm: str = "sha256") -> str:
+    digest = hashlib.new(algorithm)
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _sha256_file(path: Path) -> str:
+    return _hash_file(path, "sha256")
 
 
 def _atomic_write(path: Path, data: bytes) -> None:
@@ -296,11 +325,16 @@ def _fetch_text(url: str, *, gh_endpoint: str | None = None) -> str:
 
 
 def _download_verified(
-    tool_cache: Path, filename: str, url: str, expected: str
+    tool_cache: Path,
+    filename: str,
+    url: str,
+    expected: str,
+    *,
+    algorithm: str = "sha256",
 ) -> Path:
     tool_cache.mkdir(parents=True, exist_ok=True)
     path = tool_cache / filename
-    if path.is_file() and _sha256_file(path) == expected:
+    if path.is_file() and _hash_file(path, algorithm) == expected:
         return path
 
     fd, tmp_name = tempfile.mkstemp(prefix=filename + ".tmp.", dir=tool_cache)
@@ -321,10 +355,10 @@ def _download_verified(
             ],
             check=True,
         )
-        actual = _sha256_file(tmp)
+        actual = _hash_file(tmp, algorithm)
         if actual != expected:
             raise RuntimeError(
-                f"SHA-256 mismatch for {filename} (expected {expected}, got {actual})"
+                f"{algorithm.upper()} mismatch for {filename} (expected {expected}, got {actual})"
             )
         tmp.replace(path)
     finally:
@@ -465,9 +499,29 @@ def _prepare_node(tool: BundleTool, arch: str, cache_root: Path) -> tuple[Path, 
     return path, matches[0]
 
 
+def _prepare_agy(tool: FileTool, arch: str, cache_root: Path) -> tuple[Path, str]:
+    platform = _pattern_for(tool, arch)
+    manifest = json.loads(_fetch_text(f"{_AGY_MANIFEST_BASE}/{platform}.json"))
+    version = manifest.get("version") or ""
+    url = manifest.get("url") or ""
+    expected_sha512 = (manifest.get("sha512") or "").lower()
+    if not version or not url or not expected_sha512:
+        raise RuntimeError(f"agy: malformed manifest for {platform}")
+    ext = ".tar.gz" if ".tar.gz" in url else ""
+    filename = f"agy-{version}-{platform}{ext}"
+    tool_cache = cache_root / arch / tool.name
+    archive = _download_verified(
+        tool_cache, filename, url, expected_sha512, algorithm="sha512"
+    )
+    _prune_cache(tool_cache, {archive})
+    return archive, _sha256_file(archive)
+
+
 def _prepare_tool(tool: Tool, arch: str, cache_root: Path) -> tuple[Path, str]:
     if isinstance(tool, BundleTool) and tool.source == "node":
         return _prepare_node(tool, arch, cache_root)
+    if isinstance(tool, FileTool) and tool.source == "agy":
+        return _prepare_agy(tool, arch, cache_root)
     return _prepare_github_tool(tool, arch, cache_root)
 
 
@@ -496,7 +550,13 @@ def _remote_stamps(target: str, names: list[str]) -> dict[str, str]:
 
 def _install_remote(target: str, tool: Tool, payload: Path, sha256: str) -> None:
     if isinstance(tool, FileTool):
-        args = ["file", tool.name, sha256, f".local/bin/{tool.name}"]
+        member = (
+            tool.remote_tar_member
+            if tool.remote_tar_member
+            and payload.name.endswith((".tar.gz", ".tgz", ".tar.xz"))
+            else ""
+        )
+        args = ["file", tool.name, sha256, f".local/bin/{tool.name}", member]
     else:
         args = [
             "bundle",
