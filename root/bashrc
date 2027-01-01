@@ -13,6 +13,12 @@ if [ -d "$HOME/plugged/gdb-bt-forest" ]; then
 	export PATH="$PATH:$HOME/plugged/gdb-bt-forest"
 fi
 
+if [[ $- == *i* && ${SSH_HOSTNAME_ALIAS:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
+	if [[ ${PS1:-} != "[${SSH_HOSTNAME_ALIAS}] "* ]]; then
+		PS1="[${SSH_HOSTNAME_ALIAS}] ${PS1:-\\u@\\h:\\w\\$ }"
+	fi
+fi
+
 # 还有rga
 # https://github.com/phiresky/ripgrep-all
 
