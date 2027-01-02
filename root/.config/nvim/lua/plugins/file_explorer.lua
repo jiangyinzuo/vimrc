@@ -68,6 +68,7 @@ return {
 			"nvim-tree/nvim-web-devicons", -- optional, but recommended
 			"jiangyinzuo/neo-tree-hierarchy.nvim",
 			"jiangyinzuo/neo-tree-treesitter-symbols.nvim",
+			"jiangyinzuo/ai-gen-calltree.nvim",
 			"mrbjarksen/neo-tree-diagnostics.nvim",
 		},
 		lazy = false, -- neo-tree will lazily load itself
@@ -82,6 +83,7 @@ return {
 					"neo-tree-treesitter-symbols",
 					"call_hierarchy",
 					"type_hierarchy",
+					"ai_calltree",
 					"diagnostics",
 					"neo-tree-regex",
 					require("neo-tree-regex").register("omp-answer", {
@@ -97,6 +99,7 @@ return {
 						{ source = "git_status", display_name = "󰊢" },
 						{ source = "document_symbols", display_name = "" },
 						{ source = "treesitter_symbols", display_name = "󰔱" },
+						{ source = "ai_calltree", display_name = "󰙅" },
 						{ source = "diagnostics", display_name = "" },
 						{ source = "omp-answer", display_name = "###" },
 					},

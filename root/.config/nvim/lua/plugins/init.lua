@@ -487,4 +487,13 @@ return {
 			require("vllmclass").setup()
 		end,
 	},
+	{
+		"jiangyinzuo/ai-gen-calltree.nvim",
+		lazy = false,
+		config = function()
+			require("ai_calltree").setup({
+				keymap_prefix = "<leader>v",
+			})
+		end,
+	},
 }

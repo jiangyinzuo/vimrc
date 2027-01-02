@@ -8,6 +8,7 @@ local mini_clue_trigger_table = {
 	{ mode = "n", keys = "]", desc = "Next" },
 	{ mode = "n", keys = "[", desc = "Previous" },
 	{ mode = "n", keys = "<leader>r", desc = "review.nvim" },
+	{ mode = "n", keys = "<leader>v", desc = "AI CallTree" },
 }
 
 return {

@@ -334,6 +334,8 @@ do
   local runtime_dir = vim.env.XDG_RUNTIME_DIR or ('/run/user/' .. vim.fn.system('id -u'):gsub('%s+', ''))
   local state_path = runtime_dir .. '/nvim-wezterm-active.json'
   local function update_wezterm_state(removing)
+    -- 无 UI 的 headless 实例不应污染活跃编辑器状态或抢占 last_active。
+    if not removing and #vim.api.nvim_list_uis() == 0 then return end
     local server = vim.v.servername
     if not server or server == '' then return end
     local data = { servers = {} }

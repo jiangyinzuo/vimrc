@@ -81,9 +81,13 @@ do_setup() {
 	echo_green "Setup soft links:"
 	mkdir -p ~/.local/share/bash-completion/completions
 	mkdir -p ~/.config
+	mkdir -p ~/.agents/skills
 	for f in "${soft_link_files[@]}"; do
 		_make_soft_link "$VIMRC_ROOT"/"$f" ~/"$f"
 	done
+	if [ -d ~/plugged/ai-gen-calltree.nvim/skills/ai-gen-calltree ]; then
+		_make_soft_link ~/plugged/ai-gen-calltree.nvim/skills/ai-gen-calltree ~/.agents/skills/ai-gen-calltree
+	fi
 
 	# soft links for neovim
 	_make_soft_link ~/.vim/coc-settings.json ~/.config/nvim/coc-settings.json
